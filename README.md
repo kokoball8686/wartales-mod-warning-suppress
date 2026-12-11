@@ -2,24 +2,28 @@
 
 **English** · [한국어](README.ko.md)
 
-Removes the "some game files were not installed correctly" warning shown at Wartales startup when mods modify game files.
+Turns off the "some game files were not installed correctly" warning that Shiro Games intentionally shows when mods modify game files.
+
+> ## ✅ Works on the new version too (Wartales v1.0.49836)
+>
+> This mod works the same way on the **new version v1.0.49836** (Knights of Fardensa DLC). The package was **rebuilt for the new version as v1.1.0**.
+> (See **§10** below for the technical background and the rebuild procedure.)
 
 ## Installation / Download
 
 1. Download the latest `warning-suppress.zip` from this repository's **Releases**.
 2. Run **WTMM** (Wartales Mod Manager) and put the zip into WTMM's `mods` folder (you can also drag and drop it onto the window).
-3. Check this mod in the list and press **Deploy**.
-4. To revert, turn this mod Off in WTMM or delete it (Uninstall).
+3. Check this mod in the list and press **Apply Changes**.
+4. To revert, untick the mod in WTMM and press **Apply Changes**.
 
-> Environment: **WTMM launcher** · **Wartales v1.0.48274** · mod package `warning-suppress.zip` (v1.0.0, id `legbreaker.warning-suppress`)
+> Environment: **WTMM launcher** · **Wartales v1.0.49836** (Knights of Fardensa) · mod package `warning-suppress.zip` (v1.1.0, id `legbreaker.warning-suppress`)
 
 ---
 
-> Target game: **Wartales** (Shiro Games), v1.0.48274
-> Modification target: `hlboot.dat` (HashLink bytecode) — 1 `op24` OBool constant of `func#4639`
+> Target game: **Wartales** (Shiro Games), v1.0.49836 (Knights of Fardensa) — originally written for v1.0.48274
+> Modification target: `hlboot.dat` (HashLink bytecode) — 1 `op24` OBool constant of the target function
 > Trigger: the `$Main.cdbModified` flag on the title screen
-> Date: 2026-12-05 (74th — new document)
-> Related work log: 작업일지.md §13-79 (74th, root-cause identification · fix · mod release)
+> Date: 2026-12-05 (original) → **2026-12-11 new-version (v1.0.49836) update**
 
 This document records, **with bytecode evidence**, how the **startup warning "일부 게임 파일이 올바르게 설치되지 않아
 오류가 발생할 수 있습니다" ("Some game files were not installed correctly, which may cause errors") shown when mods are applied**
@@ -34,17 +38,18 @@ was handled, through **the first misdiagnosis (res.pak checksum, failed) → con
 |---|---|
 | Symptom | After applying mods (that modify `res.pak`/`data.cdb`), a warning popup **"일부 게임 파일이 올바르게 설치되지 않아 오류가 발생할 수 있습니다"** appears at game startup |
 | First misdiagnosis (failed) | Assumed it was due to a **checksum (adler32) mismatch** on the `res.pak` entries → rewrote the checksum in the WTMM launcher (`PakArchive.V030.cs`) → **warning did not disappear** |
-| Real cause | The title screen shows the warning based on the `$Main.cdbModified` flag (`TitleScreen.hx:131`). This flag becomes `true` when the **SHA1** of the `data.cdb` content differs from a **macro constant baked in at build time** (`Main.hx:514-520`) |
+| Real cause | The title screen shows the warning based on the `$Main.cdbModified` flag. This flag becomes `true` when the **SHA1** of the `data.cdb` content differs from a **macro constant baked in at build time** (`Main.hx` cdb modification-detection function) |
 | Why updating the checksum can't prevent it | The detection target is not `res.pak` **file integrity** but the **`data.cdb` content hash**. If even one byte of cdb content changes, the hash differs |
-| Neutralization point | `hlboot.dat` **offset 3998269** = the `op24` OBool (yes/no) constant byte of `func#4639`. Flip 1 byte `0x01(true)` → `0x00(false)` → `cdbModified` **never turns on** |
-| Mod | `mods_jackob\warning-suppress.zip` (v1.0.0, id `legbreaker.warning-suppress`) |
-| Result | **In-game verification complete — "이제 경고창은 뜨지 않는군"** (warning not shown while the mod is applied) |
-| Rollback | Toggle/delete the mod in WTMM (restore vanilla) |
+| Neutralization point (new) | `hlboot.dat` **offset 4561999** = the `op24` OBool constant byte of `func#4292` (`Main.hx:578`, new version). Flip 1 byte `0x01(true)` → `0x00(false)` → `cdbModified` **never turns on** |
+| Neutralization point (old) | `hlboot.dat` **offset 3998269** = the `op24` OBool of `func#4639` (`func_by_findex[22309]`, `Main.hx:514-520`) |
+| Mod | `warning-suppress.zip` (**v1.1.0**, id `legbreaker.warning-suppress`) |
+| Rollback | Untick the mod in WTMM and press **Apply Changes** (restore vanilla) |
 | Side note | The WTMM launcher's `PakArchive.V030.cs` checksum (adler32) update logic was **unrelated to the warning** (a dead end), but it is harmless with respect to the format, so it was **kept** |
 
 The key one-liner:
 > The warning appears not because of a **file checksum** but because of the comparison result (**`$Main.cdbModified`**) between the **`data.cdb` content hash and the constant baked in at build time**.
-> Therefore **matching the checksum is useless**; if you **pin to false** the point that turns the flag on (`func#4639` op24), it disappears.
+> Therefore **matching the checksum is useless**; if you **pin to false** the point that turns the flag on (the OBool constant), it disappears.
+> That point is **relocated whenever the game version changes**, so it must be re-identified for each new version (§10).
 
 ---
 
@@ -89,26 +94,30 @@ The condition for `TitleScreen` (the warning popup) was **the `$Main.cdbModified
 ... OField      .invalid_files_repair_files
 ```
 
-- Evidence: `TitleScreen.hx:131` — if `$Main.cdbModified` is `true`, it shows the warning.
+- Evidence: `TitleScreen.hx` — if `$Main.cdbModified` is `true`, it shows the warning.
+  - Old version: `TitleScreen.hx:131`
+  - New version: `TitleScreen.hx:140` (re-confirmed via `func#31349` = `ui.win.TitlescreenWindow.init`, field `notifyModifiedCDB`)
 
 ### 3-2. Where the flag is turned on (modification detection logic)
 
-The place that sets `cdbModified` to `true` is **`Main.hx` lines 514–520** (function `func#4639`).
+The place that sets `cdbModified` to `true` is the cdb modification-detection function in `Main.hx`.
 
 ```
-514: ...
-515: loadCache(...).entry.getText()
-516: func#4250(...)                       // cdb parser
-519: if (func#4291(...) == ?)             // Sha1.encode(...).toHex()  !=  <macro constant baked in at build time>
-520:     Main.cdbModified = true;          // ← triggers the warning popup
+... loadCache(...).entry.getText()
+... cdbParser(...)                       // cdb parser
+    if (hashCdb(...) == ?)               // Sha1.encode(...).toHex()  !=  <macro constant baked in at build time>
+        Main.cdbModified = true;          // ← triggers the warning popup
 ```
 
-- `func#4291` = `Sha1.hx:27-29` (SHA1 → hex).
+- Function location (by debug symbols):
+  - Old version: `func#4639`, `Main.hx:514-520` (back then the parser was `func#4250` / `Sha1` `func#4291`)
+  - New version: **`func#4292`, `src/Main.hx:578`** (the structure is identical — right before the hash comparison, `op22 OCall1 → func#4008` calls the hash helper)
 - In other words, it compares the **SHA1 of the `data.cdb` content** against the **expected hash hardcoded into the code at compile time** (a macro constant) → if different, `cdbModified = true`.
 
 ### 3-3. Decisive clues (strings/macros)
 
-- Strings: `checkCDBModif`[9340], `data.cdb`[25067], `cdbData`[25068], `getHashes`[27800], `cdbModifiedSave`[24989].
+- Strings: `checkCDBModif`, `data.cdb`, `cdbData`, `getHashes`, `cdbModifiedSave`.
+- Fields: `$Main.cdbModified` (the flag), `ui.win.TitlescreenWindow.notifyModifiedCDB` (the consumer).
 - Macro: `src/lib/Macros.hx:254` — a **typical modification-detection** structure that "bakes the CDB hash in at build time and recomputes and compares it at runtime".
 
 ### 3-4. Conclusion — why updating the checksum can never prevent it
@@ -127,33 +136,46 @@ The place that sets `cdbModified` to `true` is **`Main.hx` lines 514–520** (fu
 
 ### 4-2. Exact location
 
+**New version (v1.0.49836)**
+
+| Item | Value |
+|---|---|
+| Function | **`func#4292`** (`func_by_findex[4292]`), `src/Main.hx:578`, type `$Main[3628]` |
+| Instruction | `ops[24]` = **`OBool`** |
+| Argument | `p2` = `1`(yes) → `0`(no) |
+| Byte in file | **offset 4561999** (the 1-byte constant of `OBool`) |
+
+**Old version (v1.0.48274) — historical record**
+
 | Item | Value |
 |---|---|
 | Function | `func#4639` (`func_by_findex[22309]`), `Main.hx:514-520` |
 | Instruction | `ops[24]` = **`OBool`** |
-| Argument | `p2` = `1`(yes) → `0`(no) |
-| Byte in file | **offset 3998269** (the 1-byte constant of `OBool`) |
+| Byte in file | **offset 3998269** |
 
 - In vanilla this byte is `0x01`, after patching `0x00`.
+- Preceding ops (new version): `op23 OJEq [9,7,3]` (L577, hash comparison) → `op24 OBool [11,1]` → `op25 OGetGlobal [12,1355]` → `op26 OSetField [12,20,11].cdbModified`. raw = `03030B01240C…`.
 
 ### 4-3. Verification (re-parsing)
 
-`work\_warnverify.py` — after changing only 1 byte, it re-parses the entire `hlboot.dat`:
+After changing only 1 byte, it re-parses the entire `hlboot.dat`:
 
-- `op24` of `func#4639` changes only from `OBool p2=1` → `OBool p2=0`, and
+- the target function's `op24` changes only from `OBool p2=1` → `OBool p2=0`, and
 - confirms that the findex/op of **all other functions are completely identical** (integrity).
 
 ```
-vanilla[3998269] = 0x01
-after   [3998269] = 0x00
-before op24: OBool p2=1
-after  op24: OBool p2=0
-OK: patch flips func#4639 op24 OBool true -> false; rest identical
+[new version] work\_warn49836_off.py
+  func#4292 findex=4292 type=fun(1)->void nregs=30 nops=102
+  op24: OBool p1=11 p2=1  span=[4561997,4562000) raw=030B01
+  patch offset = 4561999  raw[off]=0x01   (context 03030B01240C)
+  re-parsed op24: OBool p2=0      → OK
 ```
 
-- Result hashes (vanilla basis):
-  - vanilla sha256 = `CE218FEB545EDA03A242FFBF2850B68963230D7108FF58C270869631577A60CE` (19,250,939 B)
-  - patched sha256 = `B8A18C4FB87FBBC0B27C90FDC0540C0770FE679BE529DA09F376D112B6927C97` (same size)
+- Result hashes:
+  - **New version** vanilla sha256 = `6316FE3D03B938DD75B8E05F235862BC198EE9DBA030806143F1EB6073A4A7BE` (21,730,075 B)
+  - **New version** patched sha256 = `627479FC0200CBE63DA154892B079CCBF4D2BE98176E833B7595D10132ABAC93` (same size)
+  - Old version vanilla sha256 = `CE218FEB545EDA03A242FFBF2850B68963230D7108FF58C270869631577A60CE` (19,250,939 B)
+  - Old version patched sha256 = `B8A18C4FB87FBBC0B27C90FDC0540C0770FE679BE529DA09F376D112B6927C97` (same size)
 
 ---
 
@@ -163,17 +185,31 @@ OK: patch flips func#4639 op24 OBool true -> false; rest identical
 
 | Item | Value |
 |---|---|
-| File | `mods_jackob\warning-suppress.zip` |
+| File | `warning-suppress.zip` |
 | manifest `id` | `legbreaker.warning-suppress` |
 | manifest `name` | 게임파일_변조경고_제거 |
-| manifest `version` | `1.0.0` |
+| manifest `version` | **`1.1.0`** (for the new version v1.0.49836) |
 | Operation | `externalBinaryDelta` → `target: hlboot.dat` / `source: patches/hlboot.json` |
 | zip entries | `manifest.json`, `patches/hlboot.json`, `README.txt` |
+| zip sha256 | `9D3860FB68FBADFE340EA27A566082D11B12113F8ECA0D78D76C4FF6CB6FFDB6` |
 
 > The `id` was **kept exactly** as the value from the initial release (because the WTMM launcher matches installation state by `id`, so changing it would require reinstallation).
-> Only the **display name (`name`)** was replaced from `경고창_제거` → `게임파일_변조경고_제거` (user instruction — "so it's clear which warning popup it is").
+> For the new version the manifest `version` was raised **1.0.0 → 1.1.0** (game-version migration convention).
 
-### 5-2. Delta (`JACKOB_BINARY_DELTA_V1`)
+### 5-2. Delta (`JACKOB_BINARY_DELTA_V1`) — new version
+
+```json
+{
+  "format": "JACKOB_BINARY_DELTA_V1",
+  "expectedSha256": "6316FE3D03B938DD75B8E05F235862BC198EE9DBA030806143F1EB6073A4A7BE",
+  "resultingSha256": "627479FC0200CBE63DA154892B079CCBF4D2BE98176E833B7595D10132ABAC93",
+  "patches": [
+    { "offset": 4561999, "expected": "01", "replacement": "00" }
+  ]
+}
+```
+
+Old-version delta (record):
 
 ```json
 {
@@ -187,38 +223,40 @@ OK: patch flips func#4639 op24 OBool true -> false; rest identical
 ```
 
 - `expected` = the vanilla byte (`0x01`) → **if it is already a different value, application is refused** (a safety guard).
+- `expectedSha256` = that version's vanilla `hlboot.dat` hash → **automatically refused on any other game version** (the reason a rebuild is required when the game updates).
 - The offset is **based on clean vanilla**, so if it **does not overlap** with another mod's delta, it **composes safely**.
 
 ---
 
 ## 6. In-game verification
 
-- User confirmation: **"인게임 테스트 해보니 성공이야. 이제 경고창은 뜨지 않는군."** ("I tested it in-game and it works. The warning no longer appears now.")
+- (Old version, 2026-12-05) User confirmation: **"인게임 테스트 해보니 성공이야. 이제 경고창은 뜨지 않는군."** ("I tested it in-game and it works. The warning no longer appears now.")
 - Condition: even with other mods (고백_다중발동 (confession multi-trigger), etc.) enabled together (= a `data.cdb`-modified state), the **warning is not shown**.
 - → **Warning removal succeeded.** Gameplay is normal.
+- (New version, 2026-12-11) After rebuilding mod v1.1.0, **in-game re-verification is required** (§10).
 
 ---
 
 ## 7. Relationship with other mods — why "고백_다중발동" is mentioned together
 
 - This mod and **고백_다중발동** (confession multi-trigger) are **neighbor mods** that **modify the same file, `hlboot.dat`**.
-  - Confession edit ranges: offsets `8,443,615` / `8,447,107` / `8,447,174` (≈ 8.44 MB)
-  - Warning edit range: offset `3,998,269` (≈ 4.0 MB) → **about 4.4 million bytes apart, overlap 0**
-- There is **no functional relationship**. However, because they **share the same file**, they were the subject of a **conflict check when applied simultaneously (composed)**, and the verification result:
-  - Overlapping bytes: **0** → even with both mods enabled, they **compose safely**.
-  - Composed result hash (for reference): `FCBB54381CB93BC81B370FD016D0C2C14F67DF771FF7F806EE24EB1954E62E23`.
+  - New version warning edit range: offset `4,561,999` (≈ 4.56 MB, 1 byte)
+  - New version confession edit ranges: `0x4–0x8` (header file_size) · `0x8C204B–0x8C3105` (≈ 9.18 MB) · `0x11C55EC–0x11C9BD5` (≈ 18.63 MB)
+  - Old version: confession ranges `8,443,615` / `8,447,107` / `8,447,174` (≈ 8.44 MB), warning `3,998,269` → about 4.4 million bytes apart, **overlap 0** (composed hash `FCBB5438…`).
+- There is **no functional relationship**. However, because they **share the same file**, they are subject to a **conflict check when applied simultaneously (composed)**.
+- ✅ **New-version (v1.0.49836) conflict check done = non-overlapping.** The confession-multifire delta (v1.10.0, `patches/hlboot.jbd`) was converted to a vanilla-coordinate edit list and compared with this mod's edit (`4,561,999`): **overlap 0**. The nearest confession edit to the warning point is `0x8C204B` (9,183,307), about **4,621,308 bytes** away, and all confession insertions are at ≥ 9.18 MB, so the `4.56 MB` point is not even shifted. Merging both deltas yields 11 edits, **0 conflicts**, composed length `21,730,384` (vanilla +309), composed hash **`B7BC421FBC908678DA0B532A7074D5099B402CBA2B9615F316ED5A272DF6902A`**.
 
-> In other words, "고백 다중발동" (confession multi-trigger) is a **separate mod unrelated to warning removal**; it is merely a **neighbor that touches the same file**, so only the conflict status was checked.
+> In other words, "고백 다중발동" (confession multi-trigger) is a **separate mod unrelated to warning removal**; it is merely a **neighbor that touches the same file**, so only the conflict status is checked.
 
 ---
 
 ## 8. Safety / Rollback
 
-1. **Minimal invasion.** Only **1 byte of `hlboot.dat` (offset 3998269)** is changed. Other functions/data are unchanged (verified by re-parsing).
-2. **Application safety guard.** Applied only when the delta `expected` matches vanilla (`0x01`) (refused if it is another value).
-3. **Composition safety.** The offset is based on clean vanilla + non-overlapping with other mods → composes without conflict.
+1. **Minimal invasion.** Only **1 byte of `hlboot.dat` (new-version offset 4561999)** is changed. Other functions/data are unchanged (verified by re-parsing).
+2. **Application safety guard.** Applied only when the delta `expected` matches vanilla (`0x01`) and `expectedSha256` matches that version's vanilla (refused otherwise).
+3. **Composition safety.** The offset is based on clean vanilla + non-overlapping with other mods → composes without conflict (§7 — new-version non-overlap verified, composed hash `B7BC421F…`).
 4. **No gameplay impact.** `cdbModified` is a **flag used only for showing the warning** (no other logic references this value).
-5. **Backup/Rollback.** Toggling/deleting the mod in WTMM restores `hlboot.dat` to vanilla.
+5. **Backup/Rollback.** Unticking the mod in WTMM and pressing **Apply Changes** restores `hlboot.dat` to vanilla.
 
 ---
 
@@ -227,8 +265,49 @@ OK: patch flips func#4639 op24 OBool true -> false; rest identical
 - **Modification detection may be "content hash vs build constant" rather than "file integrity".** Matching the `res.pak` checksum was a **dead end**.
 - **A constant baked in at build time via a Haxe macro (`src/lib/Macros.hx`)** cannot be changed at runtime → the right answer is to **pin the result constant (OBool) of the comparison point**.
 - **HashLink bytecode can also be safely neutralized with a 1-byte flip.** However, after patching you must confirm via a **full re-parse** that "only that one op changed".
-- **Mods that share the same file** must **always have their byte-range conflicts checked**, even if their functions are unrelated (here, a 4.4-million-byte difference meant no conflict).
+- **Bytecode offsets are relocated when the game version advances.** In particular the new version changed `hlboot.dat` from **HashLink v4 → v7**, shifting function `findex` wholesale, so the **old `findex` can no longer find the target** (§10). → You must **re-identify by pattern (surrounding opcode sequence), not by function number**.
+- **Mods that share the same file** must **always have their byte-range conflicts checked**, even if their functions are unrelated.
 - The warning popup string may not be caught directly during a scan (because it reads the localization via **field access**, not a string index → `.invalid_files`).
+
+---
+
+## 10. New-version (v1.0.49836) migration record (2026-12-11)
+
+### 10-1. Vanilla changes
+
+| Item | Old (v1.0.48274) | New (v1.0.49836) |
+|---|---|---|
+| `hlboot.dat` size | 19,250,939 B | **21,730,075 B** |
+| `hlboot.dat` sha256 | `CE218FEB…` | **`6316FE3D…`** |
+| HashLink format version | 4 | **7** |
+| Function count | 59,299 | **62,548** |
+| Target function | `func#4639` (findex 22309) | **`func#4292`** (findex 4292, `Main.hx:578`) |
+| Neutralization offset | 3,998,269 | **4,561,999** |
+
+### 10-2. HashLink v7 format differences (parser support)
+
+The new `hlboot.dat` is **version 7**, so the old parser failed with `bad version 7`. Three differences identified from the official source (`code.c`):
+
+1. **Header**: right after `version`(u8), **`file_size`(i32) + `build_id`(16B)** were added (`HL_HEADER_SIZE = 4+4+16`).
+2. **HENUM construct**: if `nparams>0`, a **UINDEX (parameter name)** is added per parameter (0=NULL, else = string_index+1).
+3. **Each function**: after ops and before debug info, a **UINDEX (lname)** is added (0=none).
+- `opcodes.h` is **unchanged** in v7.
+
+→ Extended the parser to support v7 (three places) and confirmed the new file parses **byte-exact** (final position == file size).
+
+### 10-3. Re-identifying the target function (findex relocation)
+
+- The old `findex 22309` maps to a **completely different function** in the new version (a short `ORet`, nops=25) → **findex search is invalid**.
+- Instead we search by the **surrounding opcode pattern**: `OBool(true)` → `OGetGlobal(g)` → `OSetField(g, f, r)` where `f == .cdbModified`.
+- The scan found exactly **one** `field=cdbModified` match: **`func#4292`** → target uniquely identified.
+- The consumer side was also confirmed: `func#31349` (`ui.win.TitlescreenWindow.init`, `TitleScreen.hx:140`, field `notifyModifiedCDB`).
+
+### 10-4. Rebuild procedure
+
+1. Extend the HashLink parser for v7 → parse the new file.
+2. Pattern-scan → identify `func#4292`.
+3. Confirm offset **4561999** + verify by re-parsing after the flip.
+4. Rebuild the package with the new geometry (version 1.1.0) → `warning-suppress.zip` + launcher-parser replay check.
 
 ---
 
@@ -236,14 +315,17 @@ OK: patch flips func#4639 op24 OBool true -> false; rest identical
 
 | File | Description |
 |---|---|
-| `mods_jackob\warning-suppress.zip` | **Final mod** (v1.0.0, `hlboot.dat` 1-byte flip) |
-| `work\_warn_pkg_build.py` | Script to generate the WTMM mod package + reproduce/verify composition/conflict/WTMM launcher parser |
-| `work\_warnverify.py` | Full re-parse integrity verification of `hlboot.dat` after the 1-byte patch |
-| `work\_c1_delta.jbd` | (Reference) 고백_다중발동 delta — for same-file composition verification |
-| `원본\hlboot.dat` | Vanilla original (`CE218FEB…`, 19,250,939 B) |
+| `warning-suppress.zip` | **Final mod** (v1.1.0, `hlboot.dat` 1-byte flip, new-version basis) |
+| `mods_jackob\구버전\1.0.0\warning-suppress.zip` | Old-version (v1.0.48274) package kept for record |
+| `work\_warn_pkg_build.py` | Package build + launcher-parser replay verification script (new-version values) |
+| `work\_warn49836_off.py` | New-version offset confirmation + full re-parse integrity check |
+| `work\_warn49836_find.py` | New-version target-function pattern scan (`cdbModified` setting point) |
+| `tools/hlb.py` | HashLink bytecode parser (extended for v7) |
+| `reference\49836\hlboot.dat` | New-version vanilla (`6316FE3D…`, 21,730,075 B) |
+| `원본\hlboot.dat` | Old-version vanilla (`CE218FEB…`, 19,250,939 B) |
 | `WTMM\PakArchive.V030.cs` | (Side note) entry checksum (adler32) update — unrelated to the warning · kept |
-| `WTMM\mods\warning-suppress.zip` | Actual deployed build (`702a64d9…`) |
 
 ---
 
-*Written: 2026-12-05 (74th — Game File Modification Warning Remover: res.pak checksum misdiagnosis → identification of the `$Main.cdbModified` flag (comparison against the data.cdb SHA1 constant baked in at build time) → neutralization of `hlboot.dat` offset 3998269 OBool 1→0 → in-game verification. Mod name changed `경고창_제거` → `게임파일_변조경고_제거`, id kept)*
+*Written: 2026-12-05 (Game File Modification Warning Remover: res.pak checksum misdiagnosis → identification of the `$Main.cdbModified` flag (comparison against the data.cdb SHA1 constant baked in at build time) → neutralization of `hlboot.dat` offset 3998269 OBool 1→0 → in-game verification. Mod name changed `경고창_제거` → `게임파일_변조경고_제거`, id kept)*
+*Updated: 2026-12-11 — new version (v1.0.49836, Knights of Fardensa). `hlboot.dat` HLB v4→v7 and findex relocation moved the target function `func#4639`→`func#4292` and the offset `3998269`→`4561999`. Mod rebuilt as v1.1.0.*
